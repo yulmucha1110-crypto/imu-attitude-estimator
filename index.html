@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="가속도계와 자이로스코프 데이터를 상보 필터로 융합해 Roll과 Pitch를 추정합니다.">
+<title>IMU 자세 추정 | 상보 필터</title>
+<style>
+:root{--bg:#f4f6f8;--ink:#17212f;--muted:#667085;--line:#e5e9ef;--blue:#3269d7;--blue2:#edf3ff;--green:#13866a;--orange:#d97736}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans KR",sans-serif;line-height:1.55}
+header{background:linear-gradient(120deg,#152b4b,#244e83);color:white;padding:36px 22px}
+.wrap{max-width:1120px;margin:auto}header .tag{font-size:12px;letter-spacing:.13em;opacity:.7;font-weight:700}h1{font-size:clamp(26px,4vw,38px);margin:8px 0;letter-spacing:-.04em}header p{margin:0;color:#d5deeb;font-size:15px}
+main{max-width:1120px;margin:auto;padding:24px 20px 50px}.notice{padding:13px 16px;border:1px solid #d9e5fb;background:#f0f5ff;color:#314b73;border-radius:13px;font-size:13px;margin-bottom:18px}
+.layout{display:grid;grid-template-columns:330px minmax(0,1fr);gap:18px;align-items:start}.panel{background:white;border:1px solid var(--line);border-radius:17px;padding:20px;box-shadow:0 10px 28px #192a460d}.panel h2{margin:0 0 5px;font-size:18px}.sub{margin:0 0 17px;color:var(--muted);font-size:13px}
+.field{margin:15px 0}label{display:block;font-size:13px;font-weight:700;margin-bottom:7px}input[type=file]{width:100%;padding:10px;border:1px dashed #cbd3df;border-radius:10px;background:#fafbfc;font-size:12px}input[type=number]{width:100%;padding:10px 12px;border:1px solid #d8dee8;border-radius:10px;font-size:14px}input[type=range]{width:100%;accent-color:var(--blue)}.range{display:flex;justify-content:space-between;align-items:center}.range output{color:var(--blue);font-weight:800;font-variant-numeric:tabular-nums}.hint{font-size:11px;color:var(--muted);margin-top:5px}
+button{width:100%;border:0;border-radius:10px;padding:12px 15px;background:var(--blue);color:white;font-size:14px;font-weight:750;cursor:pointer}button:hover{background:#2455b9}button:disabled{opacity:.45;cursor:not-allowed}.secondary{background:#edf1f6;color:#344054;margin-top:9px}.secondary:hover{background:#e2e8f0}
+.status{display:none;margin-top:12px;padding:10px 12px;border-radius:9px;font-size:12px}.status.ok{display:block;color:#176b53;background:#effaf5}.status.error{display:block;color:#9e3131;background:#fff0f0}
+.right{display:grid;gap:18px;min-width:0}.section-title{display:flex;justify-content:space-between;gap:10px;align-items:end;margin-bottom:12px}.section-title h2{margin:0;font-size:18px}.section-title span{font-size:11px;color:var(--muted)}.empty{text-align:center;color:var(--muted);padding:40px 15px;border:1px dashed #d5dce6;border-radius:12px;background:#fbfcfd;font-size:13px}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:13px}.metric{border:1px solid var(--line);border-radius:12px;padding:12px;background:#fcfdff;min-width:0}.metric.primary{background:var(--blue2);border-color:#dce7ff}.metric .lab{font-size:11px;color:var(--muted);font-weight:650}.metric .val{font-size:20px;font-weight:800;margin-top:3px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.metric.primary .val{color:var(--blue)}.unit{font-size:11px;color:var(--muted);font-weight:500}
+canvas{display:block;width:100%;height:245px;border:1px solid #edf0f4;border-radius:11px;background:white}.chart{margin-top:12px}.legend{display:flex;gap:14px;flex-wrap:wrap;margin:8px 2px 0;color:var(--muted);font-size:11px}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.foot{font-size:11px;color:var(--muted);margin:13px 0 0}.formula{margin:10px 0;padding:13px;background:#f7f9fc;border:1px solid #e8edf4;border-radius:11px;text-align:center;font:17px Georgia,serif}
+footer{max-width:1120px;margin:auto;padding:0 20px 25px;color:#8992a1;font-size:11px}
+@media(max-width:850px){.layout{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:480px){main{padding:16px 12px 35px}.panel{padding:15px}.metrics{grid-template-columns:1fr 1fr}canvas{height:220px}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><div class="tag">IMU SENSOR FUSION PROJECT</div><h1>움직임을 읽는 상보 필터</h1><p>가속도계와 자이로스코프의 측정값을 결합해 물체의 Roll·Pitch 자세를 추정합니다.</p></div></header>
+<main>
+<div class="notice"><b>사용 안내</b> · PPC-Dataset 형식의 IMU CSV를 브라우저 안에서 분석합니다. 파일은 서버로 전송되지 않습니다. 초기 보정 구간에는 센서가 정지해 있어야 하며, 현재 버전은 Roll·Pitch만 추정합니다.</div>
+<div class="layout">
+<section class="panel">
+<h2>데이터 및 필터 설정</h2><p class="sub">측정한 IMU CSV를 업로드하고 분석 조건을 설정하세요.</p>
+<div class="field"><label for="imuFile">① IMU 데이터 (필수)</label><input id="imuFile" type="file" accept=".csv,text/csv"><div class="hint">GPS TOW, 가속도 3축(m/s²), 각속도 3축(deg/s) 열이 필요합니다.</div></div>
+<div class="field"><label for="refFile">② 기준 자세 데이터 (선택)</label><input id="refFile" type="file" accept=".csv,text/csv"><div class="hint">업로드하면 기준 Roll·Pitch와 비교해 MAE·RMSE를 계산합니다.</div></div>
+<div class="field"><div class="range"><label for="alpha" style="margin:0">③ 자이로스코프 가중치 α</label><output id="alphaValue">0.9992</output></div><input id="alpha" type="range" min=".9500" max=".9999" step=".0001" value=".9992"><div class="hint">α가 클수록 자이로스코프, 작을수록 가속도계의 반영 비중이 커집니다.</div></div>
+<div class="field"><label for="calibration">④ 초기 정지 보정 구간 (초)</label><input id="calibration" type="number" min="1" max="300" step="1" value="40"><div class="hint">이 구간의 평균 각속도로 자이로 바이어스를 추정하고, 평균 가속도로 초기 자세를 설정합니다.</div></div>
+<button id="runButton">자세 추정 시작</button><button id="downloadButton" class="secondary" disabled>추정 결과 CSV 다운로드</button><div id="status" class="status" role="status"></div>
+</section>
+<div class="right">
+<section class="panel"><div class="section-title"><h2>분석 요약</h2><span id="sampleInfo">아직 분석 전입니다.</span></div>
+<div id="emptyState" class="empty">IMU CSV 파일을 선택한 뒤 <b>자세 추정 시작</b>을 눌러 주세요.</div>
+<div id="summary" style="display:none">
+<div class="metrics">
+<div class="metric primary"><div class="lab">최종 Roll 추정</div><div class="val" id="lastRoll">—</div><div class="unit">degree (°)</div></div>
+<div class="metric primary"><div class="lab">최종 Pitch 추정</div><div class="val" id="lastPitch">—</div><div class="unit">degree (°)</div></div>
+<div class="metric"><div class="lab">분석 시간</div><div class="val" id="duration">—</div><div class="unit">seconds</div></div>
+<div class="metric"><div class="lab">측정 주파수</div><div class="val" id="frequency">—</div><div class="unit">Hz</div></div>
+<div class="metric"><div class="lab">자이로 바이어스 X/Y/Z</div><div class="val" id="bias" style="font-size:13px">—</div><div class="unit">degree / second</div></div>
+<div class="metric"><div class="lab">적용한 필터 가중치</div><div class="val" id="usedAlpha">—</div><div class="unit">α</div></div>
+</div><div id="referenceMetrics"></div><p class="foot">※ 기준 자세 파일이 없으면 RMSE·MAE는 계산하지 않습니다.</p>
+</div></section>
+<section class="panel"><div class="section-title"><h2>자세 추정 그래프</h2><span>시간에 따른 각도 변화</span></div><div id="chartEmpty" class="empty">분석을 실행하면 Roll·Pitch 그래프가 표시됩니다.</div>
+<div id="charts" style="display:none"><div class="chart"><canvas id="rollChart"></canvas></div><div id="rollLegend" class="legend"></div><div class="chart" style="margin-top:20px"><canvas id="pitchChart"></canvas></div><div id="pitchLegend" class="legend"></div></div></section>
+</div></div>
+<section class="panel" style="margin-top:18px"><div class="section-title"><h2>계산 방법</h2><span>Complementary Filter</span></div><p style="font-size:13px;color:#475467;margin:0">가속도계에서 계산한 기울기와 자이로스코프 각속도를 적분해 얻은 자세 변화를 가중합합니다.</p><div class="formula">θ = α × θ<sub>gyro</sub> + (1 − α) × θ<sub>acc</sub></div><p class="foot">PPC 데이터의 축 방향(X: 전방, Y: 오른쪽, Z: 아래쪽)과 단위를 기준으로 작성했습니다. 다른 기기의 데이터는 축 방향·부호·단위를 확인해야 합니다. 가속도계와 자이로스코프만으로는 Heading을 안정적으로 보정할 수 없어 계산하지 않습니다.</p></section>
+</main>
+<footer>IMU Attitude Estimator · 브라우저 내 로컬 계산 · 연구 및 학습 목적</footer>
+<script>
+const RAD=Math.PI/180,DEG=180/Math.PI,$=id=>document.getElementById(id);
+let latest=null,chartState=null;
+$('alpha').addEventListener('input',()=>$('alphaValue').textContent=Number($('alpha').value).toFixed(4));
+function status(msg,type='ok'){const e=$('status');e.textContent=msg;e.className='status '+type}
+function csvLine(line){let a=[],v='',q=false;for(let i=0;i<line.length;i++){let c=line[i];if(c==='"'){if(q&&line[i+1]==='"'){v+='"';i++}else q=!q}else if(c===','&&!q){a.push(v);v=''}else v+=c}a.push(v);return a}
+function parseCSV(text){let lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(x=>x.trim());if(lines.length<2)throw Error('CSV에 데이터가 없습니다.');let headers=csvLine(lines[0]).map(x=>x.trim()),idx={};headers.forEach((x,i)=>idx[x]=i);let rows=[];for(let i=1;i<lines.length;i++){let c=csvLine(lines[i]);if(c.length<headers.length)continue;rows.push(c.map(x=>x.trim()===''?NaN:Number(x)))}return{idx,rows}}
+function cols(p,names,label){let miss=names.filter(n=>!(n in p.idx));if(miss.length)throw Error(label+'에 필요한 열이 없습니다: '+miss.join(', '));return names.map(n=>p.idx[n])}
+function mean(a){return a.reduce((s,x)=>s+x,0)/a.length}
+function median(a){a=a.slice().sort((x,y)=>x-y);let m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2}
+function estimate(p,alpha,calSec){
+ const ix=cols(p,['GPS TOW (s)','Acc X (m/s^2)','Acc Y (m/s^2)','Acc Z (m/s^2)','Ang Rate X (deg/s)','Ang Rate Y (deg/s)','Ang Rate Z (deg/s)'],'IMU CSV');
+ const n=p.rows.length;if(n<10)throw Error('IMU 데이터가 너무 적습니다.');
+ const t=new Float64Array(n),ax=new Float64Array(n),ay=new Float64Array(n),az=new Float64Array(n),gx=new Float64Array(n),gy=new Float64Array(n),gz=new Float64Array(n);
+ for(let i=0;i<n;i++){let r=p.rows[i],v=ix.map(j=>r[j]);if(v.some(x=>!Number.isFinite(x)))throw Error((i+2)+'번째 행에 숫자가 아닌 값이 있습니다.');t[i]=v[0]-p.rows[0][ix[0]];if(i&&t[i]<=t[i-1])throw Error('GPS TOW 값은 시간 순서대로 증가해야 합니다.');[ax[i],ay[i],az[i],gx[i],gy[i],gz[i]]=v.slice(1)}
+ let ci=[];for(let i=0;i<n&&t[i]<=calSec;i++)ci.push(i);if(ci.length<10||t[n-1]<=calSec)throw Error('초기 보정 시간 안에 데이터가 충분해야 하며 전체 측정 시간보다 짧아야 합니다.');
+ let bias=[gx,gy,gz].map(a=>mean(ci.map(i=>a[i]))),mx=mean(ci.map(i=>ax[i])),my=mean(ci.map(i=>ay[i])),mz=mean(ci.map(i=>az[i]));
+ let ar=new Float64Array(n),ap=new Float64Array(n),er=new Float64Array(n),ep=new Float64Array(n);
+ for(let i=0;i<n;i++){ar[i]=Math.atan2(ay[i],az[i]);ap[i]=Math.atan2(ax[i],Math.sqrt(ay[i]**2+az[i]**2))}
+ er[0]=Math.atan2(my,mz);ep[0]=Math.atan2(mx,Math.sqrt(my**2+mz**2));
+ for(let i=1;i<n;i++){let dt=t[i]-t[i-1],phi=er[i-1],theta=ep[i-1],pRate=(gx[i-1]-bias[0])*RAD,q=(gy[i-1]-bias[1])*RAD,r=(gz[i-1]-bias[2])*RAD;
+  let rd=pRate+q*Math.sin(phi)*Math.tan(theta)+r*Math.cos(phi)*Math.tan(theta),pd=q*Math.cos(phi)-r*Math.sin(phi);
+  er[i]=alpha*(phi+rd*dt)+(1-alpha)*ar[i];ep[i]=alpha*(theta+pd*dt)+(1-alpha)*ap[i]}
+ let dts=[];for(let i=1;i<Math.min(n,10001);i++)dts.push(t[i]-t[i-1]);
+ return{n,t,ar,ap,er,ep,duration:t[n-1],hz:1/median(dts),bias,alpha,calSec};
+}
+function nearest(t,target){let lo=0,hi=t.length-1;while(lo<hi){let m=(lo+hi)>>1;if(t[m]<target)lo=m+1;else hi=m}return lo>0&&Math.abs(t[lo-1]-target)<Math.abs(t[lo]-target)?lo-1:lo}
+function compare(r,p){let ix=cols(p,['GPS TOW (s)','Roll (deg)','Pitch (deg)'],'Reference CSV'),origin=p.rows[0][ix[0]],times=Array.from(r.t),rt=[],rr=[],rp=[],er=[],ep=[];
+ for(let row of p.rows){let t=row[ix[0]]-origin,roll=row[ix[1]],pitch=row[ix[2]];if(![t,roll,pitch].every(Number.isFinite)||t<r.calSec)continue;let k=nearest(times,t);if(Math.abs(times[k]-t)>.011)continue;rt.push(t);rr.push(roll);rp.push(pitch);er.push(r.er[k]*DEG-roll);ep.push(r.ep[k]*DEG-pitch)}
+ if(!er.length)throw Error('두 파일의 측정 시간이 맞지 않습니다. 같은 주행 기록인지 확인해 주세요.');
+ let mae=a=>mean(a.map(x=>Math.abs(x))),rmse=a=>Math.sqrt(mean(a.map(x=>x*x))),rrm=rmse(er),prm=rmse(ep);
+ return{t:rt,roll:rr,pitch:rp,rmae:mae(er),pmae:mae(ep),rrm,prm,mean:(rrm+prm)/2,count:er.length}
+}
+function draw(canvas,title,series,xMax){let w=Math.max(320,canvas.getBoundingClientRect().width),h=245,dpr=devicePixelRatio||1;canvas.width=w*dpr;canvas.height=h*dpr;canvas.style.height=h+'px';let c=canvas.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);let L=52,R=15,T=25,B=38,pw=w-L-R,ph=h-T-B,ymin=Infinity,ymax=-Infinity;for(const s of series){for(const v of s.y){if(Number.isFinite(v)){if(v<ymin)ymin=v;if(v>ymax)ymax=v}}}if(ymax-ymin<.1){ymin-=1;ymax+=1}let pad=(ymax-ymin)*.12;ymin-=pad;ymax+=pad;let X=v=>L+v/(xMax||1)*pw,Y=v=>T+(ymax-v)/(ymax-ymin)*ph;
+ c.font='600 12px sans-serif';c.fillStyle='#344054';c.fillText(title,L,15);c.font='10px sans-serif';c.strokeStyle='#e9edf3';c.fillStyle='#7b8493';
+ for(let i=0;i<=5;i++){let v=ymin+(ymax-ymin)*i/5,yy=Y(v);c.beginPath();c.moveTo(L,yy);c.lineTo(w-R,yy);c.stroke();c.textAlign='right';c.fillText(v.toFixed(1),L-7,yy+3);let xx=X(xMax*i/5);c.beginPath();c.moveTo(xx,T);c.lineTo(xx,T+ph);c.stroke();c.textAlign='center';c.fillText((xMax*i/5).toFixed(0),xx,h-17)}
+ c.fillText('Time (s)',L+pw/2,h-3);
+ for(let s of series){c.beginPath();c.strokeStyle=s.color;c.lineWidth=1.5;let step=Math.max(1,Math.ceil(s.x.length/2000)),started=false;for(let i=0;i<s.x.length;i+=step){let xx=X(s.x[i]),yy=Y(s.y[i]);if(!Number.isFinite(xx+yy))continue;if(!started){c.moveTo(xx,yy);started=true}else c.lineTo(xx,yy)}let j=s.x.length-1;if(j>=0)c.lineTo(X(s.x[j]),Y(s.y[j]));c.stroke()}
+}
+function legend(id,series){$(id).innerHTML=series.map(s=>`<span><i class="dot" style="background:${s.color}"></i>${s.label}</span>`).join('')}
+function render(r,cmp){let x=Array.from(r.t),rs=[{x,y:Array.from(r.er,v=>v*DEG),color:'#3269d7',label:'상보 필터 추정값'}],ps=[{x,y:Array.from(r.ep,v=>v*DEG),color:'#d97736',label:'상보 필터 추정값'}];if(cmp){rs.push({x:cmp.t,y:cmp.roll,color:'#159b78',label:'Reference 기준값'});ps.push({x:cmp.t,y:cmp.pitch,color:'#159b78',label:'Reference 기준값'})}
+ $('emptyState').style.display='none';$('summary').style.display='block';$('chartEmpty').style.display='none';$('charts').style.display='block';$('sampleInfo').textContent=r.n.toLocaleString()+'개 표본';
+ $('lastRoll').textContent=(r.er[r.n-1]*DEG).toFixed(3);$('lastPitch').textContent=(r.ep[r.n-1]*DEG).toFixed(3);$('duration').textContent=r.duration.toFixed(1);$('frequency').textContent=r.hz.toFixed(1);$('bias').textContent=r.bias.map(v=>v.toFixed(4)).join(' / ');$('usedAlpha').textContent=r.alpha.toFixed(4);
+ $('referenceMetrics').innerHTML=cmp?`<div style="margin-top:16px;font-size:13px;font-weight:750">Reference 비교 (${cmp.count.toLocaleString()}개 시점)</div><div class="metrics"><div class="metric"><div class="lab">Roll MAE</div><div class="val">${cmp.rmae.toFixed(4)}°</div></div><div class="metric"><div class="lab">Roll RMSE</div><div class="val">${cmp.rrm.toFixed(4)}°</div></div><div class="metric"><div class="lab">Pitch MAE</div><div class="val">${cmp.pmae.toFixed(4)}°</div></div><div class="metric"><div class="lab">Pitch RMSE</div><div class="val">${cmp.prm.toFixed(4)}°</div></div><div class="metric primary"><div class="lab">평균 RMSE</div><div class="val">${cmp.mean.toFixed(4)}°</div></div></div>`:'';
+ draw($('rollChart'),'Roll',rs,r.duration);draw($('pitchChart'),'Pitch',ps,r.duration);legend('rollLegend',rs);legend('pitchLegend',ps);chartState={r,cmp};
+}
+function download(r){let lines=['time_s,acc_roll_deg,acc_pitch_deg,estimated_roll_deg,estimated_pitch_deg'];for(let i=0;i<r.n;i++)lines.push([r.t[i],r.ar[i]*DEG,r.ap[i]*DEG,r.er[i]*DEG,r.ep[i]*DEG].map(v=>v.toFixed(6)).join(','));let blob=new Blob(['\uFEFF'+lines.join('\n')],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='imu_attitude_estimation.csv';a.click();URL.revokeObjectURL(url)}
+$('runButton').addEventListener('click',async()=>{let f=$('imuFile').files[0],rf=$('refFile').files[0],sec=Number($('calibration').value),alpha=Number($('alpha').value);if(!f){status('먼저 IMU CSV 파일을 선택해 주세요.','error');return}if(!Number.isFinite(sec)||sec<=0){status('보정 시간은 0보다 큰 숫자여야 합니다.','error');return}
+ $('runButton').disabled=true;$('runButton').textContent='분석 중…';status('CSV를 읽고 자세를 계산하고 있습니다.');
+ try{let p=parseCSV(await f.text()),r=estimate(p,alpha,sec),cmp=rf?compare(r,parseCSV(await rf.text())):null;latest={r,cmp};render(r,cmp);$('downloadButton').disabled=false;status(cmp?'분석 및 기준 자세 비교가 완료되었습니다.':'자세 추정이 완료되었습니다. Reference CSV를 추가하면 오차도 계산할 수 있습니다.')}
+ catch(e){console.error(e);status(e.message||'분석 중 오류가 발생했습니다.','error')}
+ finally{$('runButton').disabled=false;$('runButton').textContent='자세 추정 시작'}});
+$('downloadButton').addEventListener('click',()=>{if(latest)download(latest.r)});
+window.addEventListener('resize',()=>{if(chartState)render(chartState.r,chartState.cmp)});
+</script>
+</body>
+</html>
